@@ -19,7 +19,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import update
 
 ROOT = Path(__file__).resolve().parents[1]
-STATS = {"repos": 2, "commits": 2}
+STATS = {
+    "repos": 2,
+    "contributed": 0,
+    "stars": 1,
+    "commits": 2,
+    "followers": 3,
+    "prs_open": 2,
+    "prs_merged": 5,
+    "languages": [("Python", 60), ("Rust", 25), ("C++", 15)],
+}
 
 LINES_WITH_EMAIL = [
     "dakuar@github ────────────────────────────────────────────",
@@ -33,9 +42,14 @@ LINES_WITH_EMAIL = [
     ".",
     ". ML: ....................... PyTorch, pandas, Mamba (SSM)",
     ". Quantum: ........................................ Qiskit",
+    ".",
+    ". Hobbies: ............... Building Gundams, Reading Manga",
     "",
     "- GitHub Stats ───────────────────────────────────────────",
-    ". Repos: .................... 2 | Commits (12m): ....... 2",
+    ". Repos: ...... 2 {Contributed: 0} | Stars: ............ 1",
+    ". Commits (12m): ............... 2 | Followers: ........ 3",
+    ". Pull Requests (12m): ................. 2 open / 5 merged",
+    ". Top Languages: ........... Python 60%, Rust 25%, C++ 15%",
 ]
 
 
@@ -122,9 +136,9 @@ class CardTest(unittest.TestCase):
         profile = profile_from_disk()
         self.assertEqual(profile["email"], "me@dakuar.com")
         lines = update.build_lines(profile, STATS)
-        self.assertEqual(len(lines), 14)
-        height = update.TEXT_Y + len(lines) * update.LINE_H + 25
-        self.assertEqual(height, 350)
+        self.assertEqual(len(lines), 19)
+        height = update.card_height(update.line_count(lines))
+        self.assertEqual(height, 450)
         self.assertEqual(joined(lines), LINES_WITH_EMAIL)
         svg = update.render(lines, update.THEMES["dark_mode.svg"], "Updated Nov 18, 2026 00:00 UTC")
         self.assertIn(f'width="{update.SVG_W}"', svg)
@@ -132,13 +146,58 @@ class CardTest(unittest.TestCase):
         self.assertIn(f'viewBox="0 0 {update.SVG_W} {height}"', svg)
         self.assertIn('textLength="557"', svg)
 
-    def test_commit_number_fits_the_right_column(self):
-        lines = update.build_lines(profile_from_disk(), {"repos": 12, "commits": 100000})
-        text = joined(lines)[-1]
-        values = [part for kind, part in lines[-1] if kind == "value"]
-        self.assertEqual(len(text), update.WIDTH)
-        self.assertEqual(values, ["12", "100000"])
-        self.assertIn("Commits (12m)", text)
+    def test_large_stats_fit_without_truncation(self):
+        stats = {
+            "repos": 999,
+            "contributed": 999,
+            "stars": 999999,
+            "commits": 100000,
+            "followers": 999999,
+            "prs_open": 123,
+            "prs_merged": 456,
+            "languages": [("Python", 60), ("Rust", 25), ("C++", 15)],
+        }
+        lines = update.build_lines(profile_from_disk(), stats)
+        stat_rows = lines[-4:]
+        for line, text in zip(stat_rows, joined(stat_rows)):
+            self.assertEqual(len(text), update.WIDTH)
+            for kind, part in line:
+                if kind == "value":
+                    self.assertNotIn("..", part)
+        values = [[part for kind, part in line if kind == "value"] for line in stat_rows]
+        self.assertEqual(
+            values,
+            [
+                ["999 {Contributed: 999}", "999999"],
+                ["100000", "999999"],
+                ["123 open / 456 merged"],
+                ["Python 60%, Rust 25%, C++ 15%"],
+            ],
+        )
+
+    def test_top_languages_drops_from_end_when_too_long(self):
+        stats = dict(
+            STATS,
+            languages=[("Jupyter Notebook", 50), ("TypeScript", 30), ("JavaScript", 20)],
+        )
+        lines = update.build_lines(profile_from_disk(), stats)
+        last = joined(lines)[-1]
+        self.assertEqual(last, ". Top Languages: .... Jupyter Notebook 50%, TypeScript 30%")
+        self.assertEqual(len(last), update.WIDTH)
+
+        too_long = dict(STATS, languages=[("A" * 50, 100)])
+        lines_omitted = update.build_lines(profile_from_disk(), too_long)
+        self.assertNotIn("Top Languages", "\n".join(joined(lines_omitted)))
+
+    def test_card_height_values_and_max_limit(self):
+        self.assertEqual(update.line_count([None, [("cc", ".")]]), 2)
+        for n, expected in ((10, 350), (14, 350), (17, 410), (19, 450), (25, 570)):
+            with self.subTest(n=n):
+                self.assertEqual(update.card_height(n), expected)
+        with mock.patch("sys.stderr", io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                update.card_height(26)
+        self.assertNotIn(caught.exception.code, (0, None))
 
     def test_themes_differ_only_by_color(self):
         import re
@@ -153,20 +212,32 @@ class CardTest(unittest.TestCase):
 
     def test_query_shape(self):
         src = (ROOT / "update.py").read_text(encoding="utf-8")
+        profile_src = (ROOT / "profile.json").read_text(encoding="utf-8")
         for word in (
             "uptime",
-            "stargazerCount",
-            "followers",
-            "repositoriesContributedTo",
             "contributionsCollection",
             "additions",
             "deletions",
             "privacy: PUBLIC",
         ):
             self.assertNotIn(word, src)
+        banned = re.compile(
+            r"Lines of Code|additions|deletions|Uptime|\bOS\b|\bHost\b|\bShell\b|\bIDE\b|Tools\."
+        )
+        self.assertIsNone(banned.search(src))
+        self.assertIsNone(banned.search(profile_src))
         self.assertIn("ownerAffiliations: OWNER", update.USER_QUERY)
+        self.assertIn("followers { totalCount }", update.USER_QUERY)
+        self.assertIn(
+            "repositoriesContributedTo(includeUserRepositories: false) { totalCount }",
+            update.USER_QUERY,
+        )
+        self.assertIn("stargazerCount", update.USER_QUERY)
+        self.assertIn("languages(first: 3, orderBy: {field: SIZE, direction: DESC})", update.USER_QUERY)
         self.assertIn("history(author: {id: $author}, since: $since)", update.USER_QUERY)
         self.assertIn("totalCount", update.USER_QUERY)
+        self.assertIn("search(type: ISSUE", update.PR_QUERY)
+        self.assertIn("issueCount", update.PR_QUERY)
         self.assertNotIn("history(first:", update.USER_QUERY)
         self.assertNotIn("isFork: false", update.USER_QUERY)
         self.assertFalse(hasattr(update, "HISTORY_QUERY"))
@@ -250,30 +321,72 @@ class FailureLeavesSvgTest(unittest.TestCase):
         self.assertEqual(urlopen.call_count, 3)
         sleep.assert_not_called()
 
+    def test_github_token_fallback_is_rejected(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "profile.json").write_text(json.dumps(profile_from_disk()), encoding="utf-8")
+        dark = root / "dark_mode.svg"
+        light = root / "light_mode.svg"
+        dark.write_text("OLD DARK", encoding="utf-8")
+        light.write_text("OLD LIGHT", encoding="utf-8")
+        with mock.patch.object(update, "ROOT", root), mock.patch.dict(
+            os.environ, {"GITHUB_TOKEN": "x"}, clear=True
+        ), mock.patch("update.urllib.request.urlopen") as urlopen, mock.patch(
+            "sys.stderr", io.StringIO()
+        ):
+            with self.assertRaises(SystemExit) as caught:
+                update.main()
+        self.assertNotIn(caught.exception.code, (0, None))
+        urlopen.assert_not_called()
+        self.assertEqual(dark.read_text(encoding="utf-8"), "OLD DARK")
+        self.assertEqual(light.read_text(encoding="utf-8"), "OLD LIGHT")
+
 
 def user_id(value="U_1"):
     return {"data": {"user": {"id": value}}}
 
 
-def repo_node(count=1, fork=False, empty=False):
-    if empty:
-        return {"isFork": fork, "defaultBranchRef": None}
+def lang_field(items, total=None):
+    edges = [{"size": size, "node": {"name": name}} for name, size in items]
     return {
-        "isFork": fork,
-        "defaultBranchRef": {"target": {"history": {"totalCount": count}}},
+        "totalSize": sum(size for _name, size in items) if total is None else total,
+        "edges": edges,
     }
 
 
-def repo_page(nodes, total, has_next, cursor="next"):
+def repo_node(count=1, fork=False, empty=False, stars=0, languages=None):
+    return {
+        "isFork": fork,
+        "stargazerCount": stars,
+        "languages": languages if languages is not None else lang_field([]),
+        "defaultBranchRef": None if empty else {"target": {"history": {"totalCount": count}}},
+    }
+
+
+def repo_page(nodes, total, has_next, cursor="next", followers=3, contributed=0):
     return {
         "data": {
             "user": {
+                "followers": None if followers is None else {"totalCount": followers},
+                "repositoriesContributedTo": (
+                    None if contributed is None else {"totalCount": contributed}
+                ),
                 "repositories": {
                     "totalCount": total,
                     "pageInfo": {"hasNextPage": has_next, "endCursor": cursor},
                     "nodes": nodes,
-                }
+                },
             }
+        }
+    }
+
+
+def pr_counts(opened=2, merged=5):
+    return {
+        "data": {
+            "open": None if opened is None else {"issueCount": opened},
+            "merged": None if merged is None else {"issueCount": merged},
         }
     }
 
@@ -289,38 +402,142 @@ class HistoryStatsTest(unittest.TestCase):
             Response(user_id()),
             Response(
                 repo_page(
-                    [repo_node(3), repo_node(9, fork=True), repo_node(empty=True)],
+                    [
+                        repo_node(3, stars=1, languages=lang_field([("Python", 60), ("Rust", 25)])),
+                        repo_node(9, fork=True, stars=50, languages=lang_field([("Java", 100)])),
+                        repo_node(empty=True, stars=2, languages=lang_field([("C++", 15)])),
+                    ],
                     total=4,
                     has_next=True,
+                    followers=3,
+                    contributed=0,
                 )
             ),
-            Response(repo_page([repo_node(5)], total=4, has_next=False)),
+            Response(repo_page([repo_node(5)], total=4, has_next=False, followers=99, contributed=99)),
+            Response(pr_counts(2, 5)),
         ]
         update.GRAPHQL_REQUESTS = 0
         with mock.patch("update.urllib.request.urlopen", side_effect=pages) as urlopen:
             stats = update.fetch_stats("dakuar", "x", now=now)
-        self.assertEqual(stats, {"repos": 4, "commits": 8})
-        self.assertEqual(urlopen.call_count, 3)
-        self.assertEqual(update.GRAPHQL_REQUESTS, 3)
+        self.assertEqual(
+            stats,
+            {
+                "repos": 4,
+                "contributed": 0,
+                "stars": 3,
+                "commits": 8,
+                "followers": 3,
+                "prs_open": 2,
+                "prs_merged": 5,
+                "languages": [("Python", 60), ("Rust", 25), ("C++", 15)],
+            },
+        )
+        self.assertEqual(urlopen.call_count, 4)
+        self.assertEqual(update.GRAPHQL_REQUESTS, 4)
         page = request_payload(urlopen.call_args_list[1])
         self.assertEqual(page["variables"]["author"], "U_1")
         self.assertEqual(page["variables"]["since"], "2025-11-18T12:00:00Z")
         self.assertNotIn("author", request_payload(urlopen.call_args_list[0])["variables"])
+        pr_vars = request_payload(urlopen.call_args_list[3])["variables"]
+        self.assertEqual(pr_vars["openQuery"], "author:dakuar type:pr created:>=2025-11-18 is:open")
+        self.assertEqual(
+            pr_vars["mergedQuery"], "author:dakuar type:pr created:>=2025-11-18 is:merged"
+        )
 
     def test_request_budget_is_one_page_per_hundred_repos(self):
         total = 150
-        first = [repo_node(1) for _ in range(100)]
+        first = [repo_node(1, languages=lang_field([("Python", 10)])) for _ in range(100)]
         second = [repo_node(1) for _ in range(49)] + [repo_node(40, fork=True)]
         pages = [
             Response(user_id()),
             Response(repo_page(first, total, True, "p2")),
             Response(repo_page(second, total, False)),
+            Response(pr_counts()),
         ]
         with mock.patch("update.urllib.request.urlopen", side_effect=pages) as urlopen:
             stats = update.fetch_stats("dakuar", "x")
         self.assertEqual(stats["repos"], total)
         self.assertEqual(stats["commits"], 149)
-        self.assertEqual(urlopen.call_count, math.ceil(total / 100) + 1)
+        self.assertEqual(urlopen.call_count, math.ceil(total / 100) + 1 + 1)
+
+    def test_stars_and_languages_ignore_forks(self):
+        pages = [
+            Response(user_id()),
+            Response(
+                repo_page(
+                    [
+                        repo_node(1, fork=True, stars=100, languages=lang_field([("Java", 50000)])),
+                        repo_node(2, stars=3, languages=lang_field([("Python", 100)])),
+                    ],
+                    total=2,
+                    has_next=False,
+                )
+            ),
+            Response(pr_counts()),
+        ]
+        with mock.patch("update.urllib.request.urlopen", side_effect=pages):
+            stats = update.fetch_stats("dakuar", "x")
+        self.assertEqual(stats["stars"], 3)
+        self.assertEqual(stats["languages"], [("Python", 100)])
+        self.assertEqual(stats["commits"], 2)
+
+    def test_missing_fields_emit_warnings_and_omit_without_none(self):
+        pages = [
+            Response(user_id()),
+            Response(
+                repo_page(
+                    [repo_node(1, stars=None, languages=None)],
+                    total=1,
+                    has_next=False,
+                    followers=None,
+                    contributed=None,
+                )
+            ),
+            Response(pr_counts(None, None)),
+        ]
+        stderr = io.StringIO()
+        with mock.patch("update.urllib.request.urlopen", side_effect=pages), mock.patch(
+            "sys.stderr", stderr
+        ):
+            stats = update.fetch_stats("dakuar", "x")
+        self.assertEqual(
+            stats,
+            {
+                "repos": 1,
+                "contributed": None,
+                "stars": None,
+                "commits": 1,
+                "followers": None,
+                "prs_open": None,
+                "prs_merged": None,
+                "languages": None,
+            },
+        )
+        err = stderr.getvalue()
+        for field in ("contributed", "followers", "stars", "languages", "prs_open", "prs_merged"):
+            self.assertIn(f"Aviso: falta {field}, se omite", err)
+
+        lines = update.build_lines(profile_from_disk(), stats)
+        rendered_lines = joined(lines)
+        self.assertEqual(
+            rendered_lines[-2:],
+            [
+                ". Repos: ....................... 1",
+                ". Commits (12m): ............... 1",
+            ],
+        )
+        full_text = "\n".join(rendered_lines)
+        self.assertNotIn("None", full_text)
+        self.assertNotIn("null", full_text)
+        self.assertNotIn("Pull Requests", full_text)
+        self.assertNotIn("Top Languages", full_text)
+        svg = update.render(lines, update.THEMES["dark_mode.svg"], "Updated Nov 18, 2026 00:00 UTC")
+        self.assertNotIn("None", svg)
+        self.assertNotIn("null", svg)
+
+        partial_pr = dict(STATS, prs_merged=None)
+        partial_text = "\n".join(joined(update.build_lines(profile_from_disk(), partial_pr)))
+        self.assertNotIn("Pull Requests", partial_text)
 
 
 def local(tag):
@@ -396,10 +613,14 @@ class SceneFailureTest(unittest.TestCase):
             (root / "banner").mkdir()
 
         urlopen, _sleep = self.run_failed(
-            [Response(user_id()), Response(repo_page([repo_node(1)], 1, False))],
+            [
+                Response(user_id()),
+                Response(repo_page([repo_node(1, languages=lang_field([("Python", 10)]))], 1, False)),
+                Response(pr_counts()),
+            ],
             prepare,
         )
-        self.assertEqual(urlopen.call_count, 2)
+        self.assertEqual(urlopen.call_count, 3)
 
     def test_invalid_xml_leaves_svgs_byte_identical(self):
         real = ROOT / "banner" / "escena-oscuro.svg"
@@ -411,10 +632,48 @@ class SceneFailureTest(unittest.TestCase):
             (banner / "escena-claro.svg").write_text("<svg><", encoding="utf-8")
 
         urlopen, _sleep = self.run_failed(
-            [Response(user_id()), Response(repo_page([repo_node(1)], 1, False))],
+            [
+                Response(user_id()),
+                Response(repo_page([repo_node(1, languages=lang_field([("Python", 10)]))], 1, False)),
+                Response(pr_counts()),
+            ],
             prepare,
         )
-        self.assertEqual(urlopen.call_count, 2)
+        self.assertEqual(urlopen.call_count, 3)
+
+    def test_over_max_lines_exits_nonzero_and_leaves_svgs_byte_identical(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        profile = profile_from_disk()
+        for idx in range(7):
+            profile["sections"][0]["rows"].append([f"Extra{idx}", str(idx)])
+        (root / "profile.json").write_text(json.dumps(profile), encoding="utf-8")
+        banner = root / "banner"
+        banner.mkdir()
+        for fname in ("escena-oscuro.svg", "escena-claro.svg"):
+            (banner / fname).write_bytes((ROOT / "banner" / fname).read_bytes())
+        dark = root / "dark_mode.svg"
+        light = root / "light_mode.svg"
+        before = (b"OLD DARK\n", b"OLD LIGHT\n")
+        dark.write_bytes(before[0])
+        light.write_bytes(before[1])
+        pages = [
+            Response(user_id()),
+            Response(repo_page([repo_node(1, stars=1, languages=lang_field([("Python", 100)]))], 1, False)),
+            Response(pr_counts()),
+        ]
+        with mock.patch.object(update, "ROOT", root), mock.patch.dict(
+            os.environ, {"GH_TOKEN": "x"}
+        ), mock.patch("update.urllib.request.urlopen", side_effect=pages), mock.patch(
+            "sys.stderr", io.StringIO()
+        ):
+            with self.assertRaises(SystemExit) as caught:
+                update.main()
+        self.assertNotIn(caught.exception.code, (0, None))
+        self.assertEqual(dark.read_bytes(), before[0])
+        self.assertEqual(light.read_bytes(), before[1])
+        self.assertEqual(list(root.glob("*.tmp")), [])
 
 
 class SceneEmbedTest(unittest.TestCase):
@@ -422,8 +681,8 @@ class SceneEmbedTest(unittest.TestCase):
         for svg in render_cards().values():
             root = parse_svg(svg)
             self.assertEqual(root.get("width"), "975")
-            self.assertEqual(root.get("height"), "350")
-            self.assertEqual(root.get("viewBox"), "0 0 975 350")
+            self.assertEqual(root.get("height"), "450")
+            self.assertEqual(root.get("viewBox"), "0 0 975 450")
 
     def test_fragment_is_embedded_under_the_slot_clip(self):
         cards = render_cards()
@@ -497,8 +756,8 @@ class SceneEmbedTest(unittest.TestCase):
                 self.assertNotIn(banned, lowered)
 
     def test_scene_has_no_text(self):
-        lines = update.build_lines(profile_from_disk(), {"repos": 10, "commits": 208})
-        for svg in render_cards({"repos": 10, "commits": 208}).values():
+        lines = update.build_lines(profile_from_disk(), STATS)
+        for svg in render_cards(STATS).values():
             root = parse_svg(svg)
             group = slot_group(root)
             self.assertFalse([el for el in group.iter() if local(el.tag) == "text"])
@@ -509,7 +768,7 @@ class SceneEmbedTest(unittest.TestCase):
                     outside.append("".join(el.itertext()))
             expected = ["".join(part for _, part in line) for line in lines if line is not None]
             self.assertEqual(outside[:-1], expected)
-            self.assertEqual(len(lines), 14)
+            self.assertEqual(len(lines), 19)
 
     def test_ids_are_unique_and_refs_resolve(self):
         xlink = "{http://www.w3.org/1999/xlink}href"

@@ -1,7 +1,7 @@
 """Genera dark_mode.svg y light_mode.svg con profile.json y la API de GitHub.
 
 Uso: python update.py
-Lee el token de la variable GH_TOKEN o GITHUB_TOKEN. Solo usa la biblioteca estándar.
+Lee el token de la variable GH_TOKEN. Solo usa la biblioteca estándar.
 """
 
 import datetime as dt
@@ -25,10 +25,14 @@ GRAPHQL_ATTEMPTS = 4
 GRAPHQL_REQUESTS = 0
 
 # Medidas en caracteres. STATS_LEFT + 3 + STATS_RIGHT debe ser igual a WIDTH.
-# La columna derecha cabe «Commits (12m)» y un número de hasta 6 dígitos.
+# La columna izquierda cabe «Repos» con Contributed de 3 cifras; la derecha, números de 6 cifras.
 WIDTH = 58
-STATS_LEFT = 31
-STATS_RIGHT = 24
+STATS_LEFT = 34
+STATS_RIGHT = 21
+
+# Límites de altura de la tarjeta (R6).
+MAX_LINES = 25
+MIN_HEIGHT = 350
 
 # Medidas en píxeles.
 CHAR_W = 9.6
@@ -84,11 +88,21 @@ query($login: String!) {
 USER_QUERY = """
 query($login: String!, $after: String, $author: ID!, $since: GitTimestamp!) {
   user(login: $login) {
+    followers { totalCount }
+    repositoriesContributedTo(includeUserRepositories: false) { totalCount }
     repositories(first: 100, after: $after, ownerAffiliations: OWNER) {
       totalCount
       pageInfo { hasNextPage endCursor }
       nodes {
         isFork
+        stargazerCount
+        languages(first: 3, orderBy: {field: SIZE, direction: DESC}) {
+          totalSize
+          edges {
+            size
+            node { name }
+          }
+        }
         defaultBranchRef {
           target {
             ... on Commit {
@@ -100,6 +114,18 @@ query($login: String!, $after: String, $author: ID!, $since: GitTimestamp!) {
         }
       }
     }
+  }
+}
+"""
+
+# Conteo de PRs abiertos y fusionados en los últimos 365 días en una sola consulta.
+PR_QUERY = """
+query($openQuery: String!, $mergedQuery: String!) {
+  open: search(type: ISSUE, query: $openQuery, first: 0) {
+    issueCount
+  }
+  merged: search(type: ISSUE, query: $mergedQuery, first: 0) {
+    issueCount
   }
 }
 """
@@ -152,9 +178,14 @@ def history_count(repo):
     return history["totalCount"]
 
 
+def warn_missing(field):
+    print(f"Aviso: falta {field}, se omite", file=sys.stderr)
+
+
 def fetch_stats(login, token, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     since = commit_since(now)
+    since_date = since[:10]
     user = graphql(USER_ID_QUERY, {"login": login}, token)["user"]
     if user is None:
         sys.exit(f"El usuario {login} no existe.")
@@ -165,6 +196,14 @@ def fetch_stats(login, token, now=None):
     commits = 0
     repos = None
     after = None
+    first_page = True
+    followers = None
+    contributed = None
+    stars_sum = 0
+    saw_non_fork = False
+    saw_stars = False
+    lang_bytes = {}
+    lang_total = 0
     while True:
         page_user = graphql(
             USER_QUERY,
@@ -173,14 +212,83 @@ def fetch_stats(login, token, now=None):
         )["user"]
         if page_user is None:
             sys.exit(f"El usuario {login} no existe.")
+        if first_page:
+            followers_obj = page_user.get("followers")
+            followers = followers_obj.get("totalCount") if isinstance(followers_obj, dict) else None
+            contributed_obj = page_user.get("repositoriesContributedTo")
+            contributed = (
+                contributed_obj.get("totalCount") if isinstance(contributed_obj, dict) else None
+            )
+            first_page = False
         page = page_user["repositories"]
         repos = page["totalCount"]
         for repo in page["nodes"] or []:
             commits += history_count(repo)
+            if not repo or repo.get("isFork"):
+                continue
+            saw_non_fork = True
+            sc = repo.get("stargazerCount")
+            if sc is not None:
+                stars_sum += sc
+                saw_stars = True
+            langs = repo.get("languages")
+            if isinstance(langs, dict):
+                total_size = langs.get("totalSize")
+                if isinstance(total_size, (int, float)) and total_size > 0:
+                    lang_total += total_size
+                for edge in langs.get("edges") or []:
+                    if not isinstance(edge, dict):
+                        continue
+                    node = edge.get("node")
+                    name = node.get("name") if isinstance(node, dict) else None
+                    size = edge.get("size")
+                    if name and isinstance(size, (int, float)) and size > 0:
+                        lang_bytes[name] = lang_bytes.get(name, 0) + size
         if not page["pageInfo"]["hasNextPage"]:
             break
         after = page["pageInfo"]["endCursor"]
-    return {"repos": repos, "commits": commits}
+
+    stars = stars_sum if saw_stars else (0 if not saw_non_fork else None)
+    if lang_bytes and lang_total > 0:
+        top = sorted(lang_bytes.items(), key=lambda item: (-item[1], item[0]))[:3]
+        languages = [(name, round(size * 100 / lang_total)) for name, size in top]
+    else:
+        languages = None
+
+    pr_data = graphql(
+        PR_QUERY,
+        {
+            "openQuery": f"author:{login} type:pr created:>={since_date} is:open",
+            "mergedQuery": f"author:{login} type:pr created:>={since_date} is:merged",
+        },
+        token,
+    )
+    open_obj = pr_data.get("open") if isinstance(pr_data, dict) else None
+    merged_obj = pr_data.get("merged") if isinstance(pr_data, dict) else None
+    prs_open = open_obj.get("issueCount") if isinstance(open_obj, dict) else None
+    prs_merged = merged_obj.get("issueCount") if isinstance(merged_obj, dict) else None
+
+    for field, value in (
+        ("contributed", contributed),
+        ("followers", followers),
+        ("stars", stars),
+        ("languages", languages),
+        ("prs_open", prs_open),
+        ("prs_merged", prs_merged),
+    ):
+        if value is None:
+            warn_missing(field)
+
+    return {
+        "repos": repos,
+        "contributed": contributed,
+        "stars": stars,
+        "commits": commits,
+        "followers": followers,
+        "prs_open": prs_open,
+        "prs_merged": prs_merged,
+        "languages": languages,
+    }
 
 
 # Una línea es una lista de segmentos (clase CSS, texto). None es una línea vacía.
@@ -199,13 +307,43 @@ def rule(title):
     return [("text", f"{title} " + "─" * (WIDTH - len(title) - 1))]
 
 
+def format_languages(languages):
+    """Formatea hasta 3 lenguajes sin truncar; quita del final si no cabe."""
+    if not languages:
+        return None
+    max_value = WIDTH - (len(". ") + len("Top Languages") + 3) - 2
+    parts = [f"{name} {pct}%" for name, pct in languages[:3]]
+    while parts and len(", ".join(parts)) > max_value:
+        parts.pop()
+    return ", ".join(parts) if parts else None
+
+
 def stats_lines(stats):
     separator = [("text", " | ")]
-    return [
-        row("Repos", str(stats["repos"]), STATS_LEFT)
-        + separator
-        + row("Commits (12m)", str(stats["commits"]), STATS_RIGHT, ""),
-    ]
+    contributed = stats.get("contributed")
+    repos_value = (
+        str(stats["repos"])
+        if contributed is None
+        else f"{stats['repos']} {{Contributed: {contributed}}}"
+    )
+    repos_line = row("Repos", repos_value, STATS_LEFT)
+    if stats.get("stars") is not None:
+        repos_line += separator + row("Stars", str(stats["stars"]), STATS_RIGHT, "")
+
+    commits_line = row("Commits (12m)", str(stats["commits"]), STATS_LEFT)
+    if stats.get("followers") is not None:
+        commits_line += separator + row("Followers", str(stats["followers"]), STATS_RIGHT, "")
+
+    lines = [repos_line, commits_line]
+    prs_open = stats.get("prs_open")
+    prs_merged = stats.get("prs_merged")
+    if prs_open is not None and prs_merged is not None:
+        lines.append(row("Pull Requests (12m)", f"{prs_open} open / {prs_merged} merged"))
+
+    lang_text = format_languages(stats.get("languages"))
+    if lang_text is not None:
+        lines.append(row("Top Languages", lang_text))
+    return lines
 
 
 def require_email(profile):
@@ -235,6 +373,18 @@ def build_lines(profile, stats):
 def die(message):
     print(message, file=sys.stderr)
     sys.exit(1)
+
+
+def line_count(lines) -> int:
+    """Devuelve el número de líneas de la ficha, incluidas las vacías (None)."""
+    return len(lines)
+
+
+def card_height(n) -> int:
+    """Calcula la altura de la tarjeta para n líneas (mínimo 350, máximo n=25)."""
+    if n > MAX_LINES:
+        die(f"Demasiadas líneas ({n}): el máximo permitido es {MAX_LINES}.")
+    return max(MIN_HEIGHT, 70 + LINE_H * n)
 
 
 def place_scene(text):
@@ -277,7 +427,7 @@ def text_fit(text, font_size=16):
 
 
 def render(lines, theme, stamp):
-    height = TEXT_Y + len(lines) * LINE_H + 25
+    height = card_height(line_count(lines))
     text_w = round(WIDTH * CHAR_W)
     scene = read_scene(ROOT / theme["scene"])
     sx, sy, sw, sh, sr = SLOT
@@ -340,15 +490,16 @@ def write_cards(cards):
 def main():
     global GRAPHQL_REQUESTS
     GRAPHQL_REQUESTS = 0
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    token = os.environ.get("GH_TOKEN")
     if not token:
         sys.exit("Falta el token. Define la variable GH_TOKEN.")
     profile = json.loads((ROOT / "profile.json").read_text(encoding="utf-8"))
-    # Antes de la API y de escribir: sin email no hay ficha de 13 líneas.
+    # Antes de la API y de escribir: sin email no se genera la ficha.
     require_email(profile)
     now = dt.datetime.now(dt.timezone.utc)
-    stats = fetch_stats(profile["login"], token)
+    stats = fetch_stats(profile["login"], token, now=now)
     lines = build_lines(profile, stats)
+    card_height(line_count(lines))
     stamp = f"Updated {now:%b} {now.day}, {now.year} {now:%H:%M} UTC"
     cards = [(ROOT / filename, render(lines, theme, stamp)) for filename, theme in THEMES.items()]
     write_cards(cards)

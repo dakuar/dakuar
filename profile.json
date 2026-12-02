@@ -12,7 +12,9 @@
         ["Languages.Real", "Spanish, English, Chinese"],
         null,
         ["ML", "PyTorch, pandas, Mamba (SSM)"],
-        ["Quantum", "Qiskit"]
+        ["Quantum", "Qiskit"],
+        null,
+        ["Hobbies", "Building Gundams, Reading Manga"]
       ]
     }
   ]

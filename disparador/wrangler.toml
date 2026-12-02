@@ -1,0 +1,10 @@
+# Disparador externo del workflow update.yml.
+# El secreto GH_DISPATCH_TOKEN se carga con `wrangler secret put GH_DISPATCH_TOKEN` por el dueño; nunca aquí.
+
+name = "dakuar-disparador"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+
+[triggers]
+# UTC, cada 6 horas en el minuto 41.
+crons = ["41 */6 * * *"]

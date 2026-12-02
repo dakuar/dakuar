@@ -2,7 +2,7 @@ name: Update profile
 
 on:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "23 5,17 * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -14,26 +14,29 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   update:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - name: Warn when PROFILE_TOKEN is empty
+      - name: Fail when PROFILE_TOKEN is empty
         env:
           PROFILE_TOKEN: ${{ secrets.PROFILE_TOKEN }}
         run: |
           if [ -z "$PROFILE_TOKEN" ]; then
-            echo "::warning::PROFILE_TOKEN is empty"
+            echo "::error::PROFILE_TOKEN is empty"
+            exit 1
           fi
       - run: python update.py
         env:
-          GH_TOKEN: ${{ secrets.PROFILE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PROFILE_TOKEN }}
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
@@ -41,3 +44,20 @@ jobs:
           git add dark_mode.svg light_mode.svg
           git diff --cached --quiet || git commit -m "Update profile stats"
           git pull --rebase origin main && git push
+      - name: Watchdog
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/${{ github.repository }}/actions/workflows/update.yml/runs?event=workflow_dispatch&per_page=1" --jq '.workflow_runs[0].created_at // empty')
+          if [ -z "$last" ]; then
+            echo "::error::No workflow_dispatch run found for update.yml"
+            exit 1
+          fi
+          last_ts=$(date -u -d "$last" +%s)
+          now_ts=$(date -u +%s)
+          age=$((now_ts - last_ts))
+          if [ "$age" -gt 43200 ]; then
+            echo "::error::Last workflow_dispatch run was ${age}s ago (> 43200s)"
+            exit 1
+          fi
