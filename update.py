@@ -74,7 +74,7 @@ def slot(height):
 TITLE = (
     "Torre de la Catedral de Panamá Viejo en arte ASCII con un gato que toma café, "
     "junto a la ficha de dakuar con formato de neofetch: enfoque, web, correo, "
-    "lenguajes, ML, pasatiempos y estadísticas de GitHub (repos, estrellas, "
+    "lenguajes, librerías de Python, librerías cuánticas, pasatiempos y estadísticas de GitHub (repos, estrellas, "
     "seguidores, commits, pull requests y lenguajes principales)."
 )
 
@@ -157,10 +157,11 @@ query($openQuery: String!, $mergedQuery: String!) {
 """
 
 
-def graphql(query, variables, token):
+def graphql(query, variables, token, fatal_errors=True):
     """Ejecuta una query. Ante un 5xx o un fallo de red reintenta 3 veces.
 
-    Las esperas son 1 s, 2 s y 4 s. Un 4xx se propaga sin reintentar.
+    Las esperas son 1 s, 2 s y 4 s. Cualquier estado < 500 se propaga sin
+    reintentar. Si fatal_errors es False y hay errors, devuelve None.
     """
     global GRAPHQL_REQUESTS
     payload = json.dumps({"query": query, "variables": variables}).encode()
@@ -174,13 +175,15 @@ def graphql(query, variables, token):
                 body = json.load(response)
         except urllib.error.HTTPError as error:
             error.close()
-            if 400 <= error.code < 500:
+            if error.code < 500:
                 raise
             last_error = error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             last_error = error
         else:
             if body.get("errors"):
+                if not fatal_errors:
+                    return None
                 sys.exit(f"La API de GitHub devolvió un error: {body['errors'][0]['message']}")
             return body["data"]
         if attempt + 1 < GRAPHQL_ATTEMPTS:
@@ -201,7 +204,8 @@ def history_count(repo):
     history = target.get("history") if target else None
     if not history:
         return 0
-    return history["totalCount"]
+    total = history.get("totalCount")
+    return total if isinstance(total, int) else 0
 
 
 def warn_missing(field):
@@ -246,9 +250,12 @@ def fetch_stats(login, token, now=None):
                 contributed_obj.get("totalCount") if isinstance(contributed_obj, dict) else None
             )
             first_page = False
-        page = page_user["repositories"]
-        repos = page["totalCount"]
-        for repo in page["nodes"] or []:
+        page = page_user.get("repositories")
+        if not isinstance(page, dict):
+            break
+        if page.get("totalCount") is not None:
+            repos = page["totalCount"]
+        for repo in page.get("nodes") or []:
             commits += history_count(repo)
             if not repo or repo.get("isFork"):
                 continue
@@ -270,9 +277,11 @@ def fetch_stats(login, token, now=None):
                     size = edge.get("size")
                     if name and isinstance(size, (int, float)) and size > 0:
                         lang_bytes[name] = lang_bytes.get(name, 0) + size
-        if not page["pageInfo"]["hasNextPage"]:
+        page_info = page.get("pageInfo") or {}
+        after = page_info.get("endCursor")
+        # Corta si no hay cursor siguiente para evitar bucle infinito.
+        if not page_info.get("hasNextPage") or not after:
             break
-        after = page["pageInfo"]["endCursor"]
 
     stars = stars_sum if saw_stars else (0 if not saw_non_fork else None)
     if lang_bytes and lang_total > 0:
@@ -288,6 +297,7 @@ def fetch_stats(login, token, now=None):
             "mergedQuery": f"author:{login} type:pr created:>={since_date} is:merged",
         },
         token,
+        fatal_errors=False,
     )
     open_obj = pr_data.get("open") if isinstance(pr_data, dict) else None
     merged_obj = pr_data.get("merged") if isinstance(pr_data, dict) else None
@@ -295,6 +305,7 @@ def fetch_stats(login, token, now=None):
     prs_merged = merged_obj.get("issueCount") if isinstance(merged_obj, dict) else None
 
     for field, value in (
+        ("repos", repos),
         ("contributed", contributed),
         ("followers", followers),
         ("stars", stars),
@@ -346,21 +357,33 @@ def format_languages(languages):
 
 def stats_lines(stats):
     separator = [("text", " | ")]
+    lines = []
+    repos = stats.get("repos")
+    stars = stats.get("stars")
     contributed = stats.get("contributed")
-    repos_value = (
-        str(stats["repos"])
-        if contributed is None
-        else f"{stats['repos']} {{Contributed: {contributed}}}"
-    )
-    repos_line = row("Repos", repos_value, STATS_LEFT)
-    if stats.get("stars") is not None:
-        repos_line += separator + row("Stars", str(stats["stars"]), STATS_RIGHT, "")
+    if repos is not None:
+        repos_value = (
+            str(repos)
+            if contributed is None
+            else f"{repos} {{Contributed: {contributed}}}"
+        )
+        repos_line = row("Repos", repos_value, STATS_LEFT)
+        if stars is not None:
+            repos_line += separator + row("Stars", str(stars), STATS_RIGHT, "")
+        lines.append(repos_line)
+    elif stars is not None:
+        lines.append(row("Stars", str(stars)))
 
-    commits_line = row("Commits (12m)", str(stats["commits"]), STATS_LEFT)
-    if stats.get("followers") is not None:
-        commits_line += separator + row("Followers", str(stats["followers"]), STATS_RIGHT, "")
+    commits = stats.get("commits")
+    followers = stats.get("followers")
+    if commits is not None:
+        commits_line = row("Commits (12m)", str(commits), STATS_LEFT)
+        if followers is not None:
+            commits_line += separator + row("Followers", str(followers), STATS_RIGHT, "")
+        lines.append(commits_line)
+    elif followers is not None:
+        lines.append(row("Followers", str(followers)))
 
-    lines = [repos_line, commits_line]
     prs_open = stats.get("prs_open")
     prs_merged = stats.get("prs_merged")
     if prs_open is not None and prs_merged is not None:

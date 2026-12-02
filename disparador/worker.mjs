@@ -3,6 +3,7 @@
 const DISPATCH_URL =
   "https://api.github.com/repos/dakuar/dakuar/actions/workflows/update.yml/dispatches";
 const RETRY_DELAYS_MS = [1000, 2000];
+const FETCH_TIMEOUT_MS = 15000;
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function dispatch(
@@ -29,7 +30,10 @@ export async function dispatch(
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     let response;
     try {
-      response = await fetch(DISPATCH_URL, init);
+      response = await fetch(DISPATCH_URL, {
+        ...init,
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
     } catch (error) {
       const err = new Error(`Error de red al disparar el workflow: ${error?.name || "Error"}`);
       if (attempt < RETRY_DELAYS_MS.length) {
@@ -45,7 +49,7 @@ export async function dispatch(
     }
 
     const err = new Error(`GitHub dispatch falló con status ${response.status}`);
-    if (response.status >= 400 && response.status < 500) {
+    if (response.status < 500) {
       throw err;
     }
     if (attempt < RETRY_DELAYS_MS.length) {

@@ -41,12 +41,12 @@ Lo hace Dakuar, después del visto de QA y de aprobar el PR. Estos pasos no se e
    - Caducidad: 90 días.
 2. Desde `disparador/`, guardarlo como secreto del Worker (no verificado):
    ```sh
-   npx wrangler secret put GH_DISPATCH_TOKEN
+   npx wrangler@4.170.0 secret put GH_DISPATCH_TOKEN
    ```
    Cuando lo pida, pegar `<valor-secreto>`.
 3. Desplegar (no verificado):
    ```sh
-   npx wrangler deploy
+   npx wrangler@4.170.0 deploy
    ```
 4. Prueba de humo (no verificado): lanzar el Worker una vez desde el panel de Cloudflare y comprobar que hay una corrida nueva:
    ```sh
@@ -60,7 +60,7 @@ Nunca pongas el token en el repo, en `wrangler.toml` ni en el chat.
 El PAT caduca a los 90 días. Renovar antes (recordatorio: día 75):
 
 1. Crear otro PAT con los mismos permisos.
-2. Repetir `npx wrangler secret put GH_DISPATCH_TOKEN` con `<valor-secreto>`.
+2. Repetir `npx wrangler@4.170.0 secret put GH_DISPATCH_TOKEN` con `<valor-secreto>`.
 3. Revocar el PAT anterior.
 
 El código no cambia. Si el token caduca antes, el watchdog lo delata en 12 h como máximo.
@@ -76,4 +76,4 @@ Resultado en esta rama: 6 pruebas, 6 pasan.
 
 ## Desactivar
 
-Quitar el Worker con `npx wrangler delete` (no verificado) y revocar el PAT. El cron de respaldo de GitHub sigue activo, con la fiabilidad limitada de siempre.
+Quitar el Worker con `npx wrangler@4.170.0 delete` (no verificado) y revocar el PAT. El cron de respaldo de GitHub sigue activo, con la fiabilidad limitada de siempre.

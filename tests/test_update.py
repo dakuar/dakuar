@@ -40,8 +40,8 @@ LINES_WITH_EMAIL = [
     ". Languages.Stack: .................. React, Vite, Node.js",
     ". Languages.Real: .............. Spanish, English, Chinese",
     ".",
-    ". ML: ....................... PyTorch, pandas, Mamba (SSM)",
-    ". Quantum: ........................................ Qiskit",
+    ". Python Libraries: ......... PyTorch, pandas, Mamba (SSM)",
+    ". Quantum Libraries: ................... Qiskit, PennyLane",
     ".",
     ". Hobbies: ............... Building Gundams, Reading Manga",
     "",
@@ -130,6 +130,20 @@ class GraphqlRetryTest(unittest.TestCase):
                 self.assertEqual(update.GRAPHQL_REQUESTS, 1)
                 sleep.assert_not_called()
 
+    def test_status_below_400_is_not_retried(self):
+        for code in (200, 301, 399):
+            with self.subTest(code=code):
+                update.GRAPHQL_REQUESTS = 0
+                with mock.patch("update.time.sleep") as sleep, mock.patch(
+                    "update.urllib.request.urlopen", side_effect=http_error(code)
+                ) as urlopen:
+                    with self.assertRaises(urllib.error.HTTPError) as caught:
+                        update.graphql("query { x }", {}, "x")
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(urlopen.call_count, 1)
+                self.assertEqual(update.GRAPHQL_REQUESTS, 1)
+                sleep.assert_not_called()
+
 
 class CardTest(unittest.TestCase):
     def test_height_comes_from_line_count(self):
@@ -140,6 +154,11 @@ class CardTest(unittest.TestCase):
         height = update.card_height(update.line_count(lines))
         self.assertEqual(height, 450)
         self.assertEqual(joined(lines), LINES_WITH_EMAIL)
+        for line in lines[:13]:
+            if line is not None:
+                for kind, part in line:
+                    if kind == "value":
+                        self.assertNotIn("..", part)
         svg = update.render(lines, update.THEMES["dark_mode.svg"], "Updated Nov 18, 2026 00:00 UTC")
         self.assertIn(f'width="{update.SVG_W}"', svg)
         self.assertIn(f'height="{height}"', svg)
@@ -539,6 +558,128 @@ class HistoryStatsTest(unittest.TestCase):
         partial_text = "\n".join(joined(update.build_lines(profile_from_disk(), partial_pr)))
         self.assertNotIn("Pull Requests", partial_text)
 
+    def test_pagination_stops_when_end_cursor_is_empty(self):
+        for cursor in (None, ""):
+            with self.subTest(cursor=cursor):
+                user_calls = 0
+
+                def fake_urlopen(req, timeout=30):
+                    nonlocal user_calls
+                    q = json.loads(req.data.decode())["query"]
+                    if "followers" in q:
+                        user_calls += 1
+                        if user_calls > 1:
+                            raise AssertionError("paginación infinita: segunda llamada a USER_QUERY")
+                        return Response(
+                            repo_page(
+                                [repo_node(4, stars=2, languages=lang_field([("Python", 10)]))],
+                                total=1,
+                                has_next=True,
+                                cursor=cursor,
+                            )
+                        )
+                    if "open:" in q:
+                        return Response(pr_counts(1, 2))
+                    return Response(user_id())
+
+                with mock.patch("update.urllib.request.urlopen", side_effect=fake_urlopen) as urlopen:
+                    stats = update.fetch_stats("dakuar", "x")
+                self.assertEqual(urlopen.call_count, 3)
+                self.assertEqual(stats["repos"], 1)
+                self.assertEqual(stats["commits"], 4)
+                self.assertEqual(stats["stars"], 2)
+
+    def test_pr_query_errors_omit_prs_and_write_svgs(self):
+        pr_responses = [
+            {"errors": [{"message": "nope"}]},
+            {"data": {"open": {"issueCount": 1}}, "errors": [{"message": "partial"}]},
+        ]
+        for pr_payload in pr_responses:
+            with self.subTest(pr_payload=pr_payload):
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                root = Path(tmp.name)
+                (root / "profile.json").write_text(
+                    json.dumps(profile_from_disk()), encoding="utf-8"
+                )
+                banner = root / "banner"
+                banner.mkdir()
+                for fname in ("escena-oscuro.svg", "escena-claro.svg"):
+                    (banner / fname).write_bytes((ROOT / "banner" / fname).read_bytes())
+                pages = [
+                    Response(user_id()),
+                    Response(
+                        repo_page(
+                            [repo_node(2, stars=1, languages=lang_field([("Python", 100)]))],
+                            total=1,
+                            has_next=False,
+                        )
+                    ),
+                    Response(pr_payload),
+                ]
+                stderr = io.StringIO()
+                stdout = io.StringIO()
+                with mock.patch.object(update, "ROOT", root), mock.patch.dict(
+                    os.environ, {"GH_TOKEN": "x"}
+                ), mock.patch("update.urllib.request.urlopen", side_effect=pages), mock.patch(
+                    "sys.stderr", stderr
+                ), mock.patch("sys.stdout", stdout):
+                    update.main()
+
+                err = stderr.getvalue()
+                self.assertIn("Aviso: falta prs_open, se omite", err)
+                self.assertIn("Aviso: falta prs_merged, se omite", err)
+                for fname in ("dark_mode.svg", "light_mode.svg"):
+                    svg = (root / fname).read_text(encoding="utf-8")
+                    self.assertNotIn("None", svg)
+                    self.assertNotIn("null", svg)
+                    self.assertNotIn("Pull Requests", svg)
+
+    def test_null_total_counts_never_render_none(self):
+        for stars in (4, None):
+            with self.subTest(stars=stars):
+                pages = [
+                    Response(user_id()),
+                    Response(
+                        repo_page(
+                            [repo_node(3, stars=stars, languages=lang_field([("Python", 100)]))],
+                            total=None,
+                            has_next=False,
+                            followers=None,
+                            contributed=None,
+                        )
+                    ),
+                    Response(pr_counts(1, 2)),
+                ]
+                stderr = io.StringIO()
+                with mock.patch("update.urllib.request.urlopen", side_effect=pages), mock.patch(
+                    "sys.stderr", stderr
+                ):
+                    stats = update.fetch_stats("dakuar", "x")
+                self.assertIsNone(stats["repos"])
+                self.assertIsNone(stats["followers"])
+                self.assertIsNone(stats["contributed"])
+                err = stderr.getvalue()
+                for field in ("repos", "contributed", "followers"):
+                    self.assertIn(f"Aviso: falta {field}, se omite", err)
+
+                lines = update.build_lines(profile_from_disk(), stats)
+                texts = joined(lines)
+                svg = update.render(
+                    lines, update.THEMES["dark_mode.svg"], "Updated Nov 18, 2026 00:00 UTC"
+                )
+                # Las etiquetas y los dos puntos viven en tspans distintos; se mira el texto unido.
+                self.assertNotIn("None", svg)
+                self.assertNotIn("null", svg)
+                self.assertFalse(any("None" in (t or "") or "null" in (t or "") for t in texts))
+                self.assertFalse(any("Repos:" in (t or "") for t in texts))
+                self.assertFalse(any("Followers:" in (t or "") for t in texts))
+                self.assertFalse(any("Contributed:" in (t or "") for t in texts))
+                if stars is not None:
+                    self.assertTrue(any("Stars:" in (t or "") for t in texts))
+                else:
+                    self.assertFalse(any("Stars:" in (t or "") for t in texts))
+
 
 def local(tag):
     return tag.rsplit("}", 1)[-1]
@@ -677,7 +818,7 @@ class SceneFailureTest(unittest.TestCase):
 
 
 class SceneScalingTest(unittest.TestCase):
-    CASES = ((14, 350), (19, 450), (25, 570))
+    CASES = ((14, 350), (17, 410), (19, 450), (25, 570))
 
     def card(self, n, theme="dark_mode.svg"):
         return update.render([[("key", "line")]] * n, update.THEMES[theme], "Updated Nov 18, 2026 00:00 UTC")
@@ -892,6 +1033,9 @@ class SceneEmbedTest(unittest.TestCase):
             for el in texts:
                 self.assertIn("textLength", el.attrib)
                 self.assertGreaterEqual(float(el.get("x")), 390)
+                if el.get("x") == str(update.TEXT_X):
+                    self.assertLessEqual(len("".join(el.itertext())), update.WIDTH)
+                    self.assertLessEqual(int(el.get("textLength")), 557)
             self.assertIn('textLength="557"', svg)
             self.assertLessEqual(16 + 356, 390)
 
@@ -901,7 +1045,7 @@ README_CARD = (
     '<source media="(prefers-color-scheme: dark)" srcset="dark_mode.svg">'
     '<img src="light_mode.svg" alt="Torre de la Catedral de Panamá Viejo en arte ASCII '
     "con un gato que toma café, junto a la ficha de dakuar con formato de neofetch: "
-    "enfoque, web, correo, lenguajes, ML, pasatiempos y estadísticas de GitHub "
+    "enfoque, web, correo, lenguajes, librerías de Python, librerías cuánticas, pasatiempos y estadísticas de GitHub "
     "(repos, estrellas, seguidores, commits, pull requests y lenguajes principales). "
     'Enlace a dakuar.com">'
     "</picture></a>"

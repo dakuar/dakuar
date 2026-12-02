@@ -39,11 +39,19 @@ class WorkflowConfigTest(unittest.TestCase):
         self.assertIn('name = "dakuar-disparador"', text)
         self.assertIn('main = "worker.mjs"', text)
         self.assertIn('compatibility_date = "2026-11-01"', text)
+        self.assertIn("wrangler@4.170.0", text)
+        self.assertIn("workers_dev = false", text)
+        self.assertIn("preview_urls = false", text)
         self.assertIn('crons = ["41 */6 * * *"]', text)
 
         lowered = text.lower()
         for forbidden in ("token =", "account_id", "github_" + "pat_", "gh" + "p_"):
             self.assertNotIn(forbidden, lowered)
+
+    def test_disparador_readme_pins_wrangler(self):
+        text = (ROOT / "disparador" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("npx wrangler@4.170.0", text)
+        self.assertNotIn("npx wrangler ", text)
 
 
 if __name__ == "__main__":
