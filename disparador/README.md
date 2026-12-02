@@ -26,13 +26,39 @@ GitHub's `schedule` cron skipped runs. Between Nov 18 and Dec 1, 29 of 54 expect
 
 A step in `update.yml` that runs only on `schedule` events.
 
-1. Checks the latest `workflow_dispatch` run of `update.yml`.
+1. Checks the latest `workflow_dispatch` run of `update.yml` that is not a preview (it looks at the last 30 dispatch runs and skips those whose title contains `(preview)`).
 2. Fails if none exists, or if the latest one is older than 43,200 s (12 h).
 3. Runs after regenerating the card. GitHub emails on workflow failure.
 
 Because checks run every 12 h (05:23 and 17:23 UTC) and dispatches run at 00:41, 06:41, 12:41, and 18:41 UTC, the first check after a stall can still be under 12 h (10 h 42 min after the last dispatch) and stay green. The job then goes red on the next check (22 h 42 min). The other alignment goes red at 16 h 42 min. So an alert appears 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 17 to 23 hours), not within 12 hours.
 
 A manual dispatch resets the clock. If no `workflow_dispatch` has ever run, the first `schedule` run goes red.
+
+## Preview mode
+
+`update.yml` has a boolean `workflow_dispatch` input named `preview` (default `false`). When `preview` is `true`:
+
+- The job runs on any ref, not only `main`.
+- It writes the SVGs and uploads them as the `preview-svgs` artifact (`dark_mode.svg` and `light_mode.svg`).
+- It does not commit or push.
+- The run is named `Update profile (preview)`, so the watchdog ignores it.
+
+`PROFILE_TOKEN` is still required. The Worker does not set this input; it still posts only `{"ref":"main"}`.
+
+Run a preview from a branch (**not verified**):
+
+```sh
+gh workflow run update.yml --ref <branch> -f preview=true --repo dakuar/dakuar
+```
+
+Download the artifact (**not verified**):
+
+```sh
+gh run download <run-id> -n preview-svgs --repo dakuar/dakuar
+```
+
+A `workflow_dispatch` with `preview` false or omitted, on a ref other than `main`, is skipped.
+
 
 ## Activation
 
