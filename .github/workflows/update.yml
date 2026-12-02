@@ -1,9 +1,15 @@
 name: Update profile
+run-name: ${{ inputs.preview && 'Update profile (preview)' || 'Update profile' }}
 
 on:
   schedule:
     - cron: "23 5,17 * * *"
   workflow_dispatch:
+    inputs:
+      preview:
+        description: "Generate SVGs as artifacts without committing"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: [profile.json, update.py]
@@ -14,11 +20,11 @@ concurrency:
 
 permissions:
   contents: write
-  actions: read
+  actions: write
 
 jobs:
   update:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.preview)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,18 +44,27 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PROFILE_TOKEN }}
       - name: Commit
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.preview) }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add dark_mode.svg light_mode.svg
           git diff --cached --quiet || git commit -m "Update profile stats"
           git pull --rebase origin main && git push
+      - name: Upload preview
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.preview }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-svgs
+          path: |
+            dark_mode.svg
+            light_mode.svg
       - name: Watchdog
         if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          last=$(gh api "repos/${{ github.repository }}/actions/workflows/update.yml/runs?event=workflow_dispatch&per_page=1" --jq '.workflow_runs[0].created_at // empty')
+          last=$(gh api "repos/${{ github.repository }}/actions/workflows/update.yml/runs?event=workflow_dispatch&per_page=30" --jq '[.workflow_runs[] | select((.display_title // .name // "") | contains("(preview)") | not)][0].created_at // empty')
           if [ -z "$last" ]; then
             echo "::error::No workflow_dispatch run found for update.yml"
             exit 1
