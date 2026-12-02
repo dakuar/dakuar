@@ -1,6 +1,9 @@
 """Verificaciones estáticas de .github/workflows/update.yml, disparador/wrangler.toml y disparador/worker.mjs."""
 
+import json
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -71,7 +74,7 @@ class WorkflowConfigTest(unittest.TestCase):
         watchdog = text[watchdog_pos:]
         self.assertIn("if: github.event_name == 'schedule'", watchdog)
         self.assertIn("GH_TOKEN: ${{ github.token }}", watchdog)
-        self.assertIn("event=workflow_dispatch&per_page=", watchdog)
+        self.assertIn("event=workflow_dispatch&branch=main&per_page=", watchdog)
         per_page_match = re.search(r"per_page=(\d+)", watchdog)
         self.assertIsNotNone(per_page_match)
         self.assertGreaterEqual(int(per_page_match.group(1)), 30)
@@ -80,6 +83,42 @@ class WorkflowConfigTest(unittest.TestCase):
         self.assertIn("43200", watchdog)
         self.assertIn("::error::", watchdog)
         self.assertIn("exit 1", watchdog)
+
+    def _workflow(self):
+        return (ROOT / ".github" / "workflows" / "update.yml").read_text(encoding="utf-8")
+
+    def test_preview_has_own_concurrency_group(self):
+        group = re.search(r"^  group:\s*(.+)$", self._workflow(), re.MULTILINE).group(1)
+        self.assertTrue(group.startswith("update-profile"))
+        self.assertIn("inputs.preview", group)
+        self.assertIn("github.run_id", group)
+        self.assertIn("|| ''", group)
+
+    def test_preview_artifact_and_credentials(self):
+        text = self._workflow()
+        self.assertIn("retention-days: 7", text)
+        self.assertIn("if-no-files-found: error", text)
+        self.assertIn(
+            "persist-credentials: ${{ !(github.event_name == 'workflow_dispatch' && inputs.preview) }}",
+            text,
+        )
+
+    @unittest.skipUnless(shutil.which("jq"), "jq no disponible")
+    def test_watchdog_jq_picks_latest_real_main_dispatch(self):
+        text = self._workflow()
+        self.assertIn("branch=main", text)
+        jq_filter = re.search(r"--jq '([^']*)'", text).group(1)
+        runs = {"workflow_runs": [
+            {"display_title": "Update profile (preview)", "head_branch": "main", "conclusion": "success", "created_at": "2026-12-01T06:00:00Z"},
+            {"display_title": "Update profile", "head_branch": "feat/x", "conclusion": "success", "created_at": "2026-12-01T05:00:00Z"},
+            {"display_title": "Update profile", "head_branch": "main", "conclusion": "skipped", "created_at": "2026-12-01T04:00:00Z"},
+            {"display_title": "Update profile", "head_branch": "main", "conclusion": "success", "created_at": "2026-12-01T03:00:00Z"},
+        ]}
+        out = subprocess.run(["jq", "-r", jq_filter], input=json.dumps(runs), capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.strip(), "2026-12-01T03:00:00Z")
+        only_previews = {"workflow_runs": runs["workflow_runs"][:1]}
+        out = subprocess.run(["jq", "-r", jq_filter], input=json.dumps(only_previews), capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.strip(), "")
 
     def test_worker_does_not_enable_preview(self):
         text = (ROOT / "disparador" / "worker.mjs").read_text(encoding="utf-8")

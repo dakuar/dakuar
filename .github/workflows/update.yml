@@ -15,7 +15,7 @@ on:
     paths: [profile.json, update.py]
 
 concurrency:
-  group: update-profile
+  group: update-profile${{ inputs.preview && format('-preview-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: ${{ !(github.event_name == 'workflow_dispatch' && inputs.preview) }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -56,6 +58,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: preview-svgs
+          retention-days: 7
+          if-no-files-found: error
           path: |
             dark_mode.svg
             light_mode.svg
@@ -64,7 +68,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          last=$(gh api "repos/${{ github.repository }}/actions/workflows/update.yml/runs?event=workflow_dispatch&per_page=30" --jq '[.workflow_runs[] | select((.display_title // .name // "") | contains("(preview)") | not)][0].created_at // empty')
+          last=$(gh api "repos/${{ github.repository }}/actions/workflows/update.yml/runs?event=workflow_dispatch&branch=main&per_page=30" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion != "skipped" and ((.display_title // .name // "") | contains("(preview)") | not))][0].created_at // empty')
           if [ -z "$last" ]; then
             echo "::error::No workflow_dispatch run found for update.yml"
             exit 1
