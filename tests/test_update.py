@@ -879,6 +879,11 @@ class SceneEmbedTest(unittest.TestCase):
             self.assertIn("neofetch", titles[0].text)
             self.assertIn("gato", titles[0].text)
 
+    def test_title_matches_readme_alt(self):
+        readme = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+        alt = re.search(r'alt="([^"]*)"', readme).group(1)
+        self.assertEqual(alt, f"{update.TITLE} Enlace a dakuar.com")
+
     def test_every_text_line_has_text_length_and_stays_right_of_the_slot(self):
         for svg in render_cards().values():
             root = parse_svg(svg)

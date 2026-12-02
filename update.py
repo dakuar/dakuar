@@ -74,7 +74,8 @@ def slot(height):
 TITLE = (
     "Torre de la Catedral de Panamá Viejo en arte ASCII con un gato que toma café, "
     "junto a la ficha de dakuar con formato de neofetch: enfoque, web, correo, "
-    "lenguajes, ML y actividad en GitHub."
+    "lenguajes, ML, pasatiempos y estadísticas de GitHub (repos, estrellas, "
+    "seguidores, commits, pull requests y lenguajes principales)."
 )
 
 THEMES = {
