@@ -1,18 +1,26 @@
 # Changelog
 
-Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Sin publicar]
+## [Unreleased]
 
-### Añadido
+### Added
 
-- Disparador externo en `disparador/`: Worker de Cloudflare con cron `41 */6 * * *` que lanza `update.yml` con `workflow_dispatch`. Usa el secreto `GH_DISPATCH_TOKEN` y reintenta 2 veces ante 5xx o fallo de red. Guía de activación en `disparador/README.md`.
-- Ficha: filas Hobbies, Repos con `Contributed`, Stars, Followers, Commits (12m), Pull Requests (12m) y Top Languages.
-- Watchdog en `update.yml`: en corridas `schedule`, falla si no hubo ninguna `workflow_dispatch` en las últimas 12 h.
+- External trigger in `disparador/`: Cloudflare Worker on cron `41 */6 * * *` that dispatches `update.yml` via `workflow_dispatch` using `GH_DISPATCH_TOKEN`, with a 15 s fetch timeout and 2 retries on 5xx or network failure (`status < 500` is not retried). Activation guide in `disparador/README.md`.
+- Wrangler config pinned to `4.170.0` with `workers_dev = false` and `preview_urls = false`.
+- Watchdog in `update.yml`: on `schedule` events, fails if no `workflow_dispatch` run exists or the latest one is older than 43,200 s (12 h). Alerts appear 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 11–23 h).
+- Card rows: `Hobbies`, `Repos` with `Contributed`, `Stars`, `Followers`, `Commits (12m)`, `Pull Requests (12m)`, and `Top Languages`.
 
-### Cambiado
+### Changed
 
-- La escena de la izquierda escala con la altura de la ficha (`s=(H-44)/260`, anclada al suelo). La altura va de 350 a 570 px.
-- `update.yml`: el cron de respaldo pasa de `17 */6 * * *` a `23 5,17 * * *`, con `timeout-minutes: 10` y permiso `actions: read`.
-- `update.yml`: falla si `PROFILE_TOKEN` está vacío. Ya no cae a `GITHUB_TOKEN`.
-- `README.md`: el texto alt de la imagen describe los pasatiempos y las estadísticas de GitHub.
+- Left scene scales with card height (`s=(H-44)/260`, anchored to the ground); card height ranges from 350 to 570 px. Scale test uses `n=17`.
+- `ML` and `Quantum` labels renamed to `Python Libraries` and `Quantum Libraries` (`Qiskit`, `PennyLane`).
+- `update.yml`: backup cron changed from `17 */6 * * *` to `23 5,17 * * *`, with `timeout-minutes: 10` and `actions: read` permission.
+- `update.yml`: fails if `PROFILE_TOKEN` is empty (no fallback to `GITHUB_TOKEN`).
+- `update.py` `TITLE` and `README.md` img `alt` updated in English to describe the scene, profile fields, hobbies, and GitHub stats.
+
+### Fixed
+
+- `update.py`: GraphQL pagination stops if `endCursor` is missing.
+- `update.py`: PR query returning GraphQL errors is omitted instead of failing or publishing partial data.
+- `update.py`: a `null` `totalCount` is not published as `None`.

@@ -72,10 +72,10 @@ def slot(height):
         return SLOT
     return (16, 22, 356, height - 44, 8)
 TITLE = (
-    "Torre de la Catedral de Panamá Viejo en arte ASCII con un gato que toma café, "
-    "junto a la ficha de dakuar con formato de neofetch: enfoque, web, correo, "
-    "lenguajes, librerías de Python, librerías cuánticas, pasatiempos y estadísticas de GitHub (repos, estrellas, "
-    "seguidores, commits, pull requests y lenguajes principales)."
+    "Cathedral tower of Panamá Viejo in ASCII art with a cat drinking coffee, "
+    "next to dakuar's neofetch-style card: focus, website, email, languages, "
+    "Python libraries, quantum libraries, hobbies, and GitHub stats (repos, stars, "
+    "followers, commits, pull requests, and top languages)."
 )
 
 THEMES = {

@@ -1018,12 +1018,12 @@ class SceneEmbedTest(unittest.TestCase):
             self.assertEqual(len(titles), 1)
             self.assertTrue(titles[0].text and titles[0].text.strip())
             self.assertIn("neofetch", titles[0].text)
-            self.assertIn("gato", titles[0].text)
+            self.assertIn("cat", titles[0].text)
 
     def test_title_matches_readme_alt(self):
         readme = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
         alt = re.search(r'alt="([^"]*)"', readme).group(1)
-        self.assertEqual(alt, f"{update.TITLE} Enlace a dakuar.com")
+        self.assertEqual(alt, f"{update.TITLE} Link to dakuar.com")
 
     def test_every_text_line_has_text_length_and_stays_right_of_the_slot(self):
         for svg in render_cards().values():
@@ -1043,11 +1043,11 @@ class SceneEmbedTest(unittest.TestCase):
 README_CARD = (
     '<a href="https://dakuar.com"><picture>'
     '<source media="(prefers-color-scheme: dark)" srcset="dark_mode.svg">'
-    '<img src="light_mode.svg" alt="Torre de la Catedral de Panamá Viejo en arte ASCII '
-    "con un gato que toma café, junto a la ficha de dakuar con formato de neofetch: "
-    "enfoque, web, correo, lenguajes, librerías de Python, librerías cuánticas, pasatiempos y estadísticas de GitHub "
-    "(repos, estrellas, seguidores, commits, pull requests y lenguajes principales). "
-    'Enlace a dakuar.com">'
+    '<img src="light_mode.svg" alt="Cathedral tower of Panamá Viejo in ASCII art '
+    "with a cat drinking coffee, next to dakuar's neofetch-style card: "
+    "focus, website, email, languages, Python libraries, quantum libraries, hobbies, and GitHub stats "
+    "(repos, stars, followers, commits, pull requests, and top languages). "
+    'Link to dakuar.com">'
     "</picture></a>"
 )
 

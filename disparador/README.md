@@ -1,79 +1,83 @@
-# Disparador externo de `update.yml`
+# External Trigger for `update.yml`
 
-Worker de Cloudflare con Cron Trigger. Lanza el workflow `update.yml` de `dakuar/dakuar` con `workflow_dispatch`.
+Cloudflare Worker with a Cron Trigger. It dispatches `update.yml` on `dakuar/dakuar` via `workflow_dispatch`.
 
-## Por qué existe
+## Why it exists
 
-El cron `schedule` de GitHub se saltaba corridas. Entre el 18-nov y el 1-dic, 29 de 54 disparos esperados no corrieron. El 1-dic la ficha llevó unas 20 h sin actualizarse. GitHub documenta que `schedule` puede retrasarse o saltarse bajo carga. La causa exacta de cada hueco no se pudo demostrar.
+GitHub's `schedule` cron skipped runs. Between Nov 18 and Dec 1, 29 of 54 expected triggers did not run. On Dec 1, the card went about 20 h without updating. GitHub documents that `schedule` can be delayed or skipped under load. The exact cause of each gap could not be proven.
 
-## Qué hace
+## What it does
 
-- Cada 6 h hace `POST https://api.github.com/repos/dakuar/dakuar/actions/workflows/update.yml/dispatches` con `{"ref":"main"}`.
-- Espera la respuesta `204`.
-- Reintenta 2 veces (a 1 s y a 2 s) solo ante 5xx o fallo de red.
-- Los 4xx no se reintentan: el Worker termina con error.
-- Lee el token del secreto `GH_DISPATCH_TOKEN`. El token no se escribe en logs.
+- Every 6 h, sends `POST https://api.github.com/repos/dakuar/dakuar/actions/workflows/update.yml/dispatches` with `{"ref":"main"}`.
+- Expects status `204`.
+- Uses a 15 s fetch timeout.
+- Retries 2 times (at 1 s and 2 s) only on 5xx or network failure.
+- Does not retry `status < 500`: the Worker throws an error.
+- Reads the token from `GH_DISPATCH_TOKEN`. The token is never logged.
 
-## Horarios (UTC)
+## Schedules (UTC)
 
-| Quién | Cron |
-|---|---|
-| Worker de Cloudflare (`wrangler.toml`) | `41 */6 * * *` |
-| Respaldo en GitHub (`update.yml`) | `23 5,17 * * *` |
+| Component | Cron | Times (UTC) |
+|---|---|---|
+| Cloudflare Worker (`wrangler.toml`) | `41 */6 * * *` | 00:41, 06:41, 12:41, 18:41 |
+| GitHub backup (`update.yml`) | `23 5,17 * * *` | 05:23, 17:23 |
 
 ## Watchdog
 
-Es un paso de `update.yml` que corre solo en ejecuciones `schedule`.
+A step in `update.yml` that runs only on `schedule` events.
 
-1. Busca la última corrida de `update.yml` con evento `workflow_dispatch`.
-2. Si no hay ninguna, o tiene más de 12 h (43 200 s), el job termina en rojo.
-3. Falla después de regenerar la ficha. GitHub avisa por correo del workflow fallido.
+1. Checks the latest `workflow_dispatch` run of `update.yml`.
+2. Fails if none exists, or if the latest one is older than 43,200 s (12 h).
+3. Runs after regenerating the card. GitHub emails on workflow failure.
 
-Así, si el Worker o su token dejan de funcionar, se nota en 12 h como máximo.
+Because checks run every 12 h (05:23 and 17:23 UTC) and dispatches run at 00:41, 06:41, 12:41, and 18:41 UTC, the first check after a stall can still be under 12 h (10 h 42 min after the last dispatch) and stay green. The job then goes red on the next check (22 h 42 min). The other alignment goes red at 16 h 42 min. So an alert appears 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 11 to 23 hours), not within 12 hours.
 
-## Cómo activarlo
+A manual dispatch resets the clock. If no `workflow_dispatch` has ever run, the first `schedule` run goes red.
 
-Lo hace Dakuar, después del visto de QA y de aprobar el PR. Estos pasos no se ejecutaron: **no verificado**.
+## Activation
 
-1. En GitHub, crear un PAT fine-grained:
-   - Acceso solo al repo `dakuar/dakuar`.
-   - Permiso `Actions: Read and write` (`Metadata: Read` se añade solo).
-   - Caducidad: 90 días.
-2. Desde `disparador/`, guardarlo como secreto del Worker (no verificado):
+Deploy the Worker and set `GH_DISPATCH_TOKEN` **before** merging the PR (after QA sign-off and PR approval). If activation happens after the merge, the first scheduled runs will go red; that is expected until a `workflow_dispatch` exists and is less than 12 hours old.
+
+These commands were not run here: **not verified**.
+
+1. In GitHub, create a fine-grained PAT:
+   - Repository access: only `dakuar/dakuar`.
+   - Permission: `Actions: Read and write` (`Metadata: Read` is added automatically).
+   - Expiration: 90 days.
+2. From `disparador/`, store the secret (**not verified**):
    ```sh
    npx wrangler@4.170.0 secret put GH_DISPATCH_TOKEN
    ```
-   Cuando lo pida, pegar `<valor-secreto>`.
-3. Desplegar (no verificado):
+   When prompted, paste `<secret-value>`.
+3. Deploy (**not verified**):
    ```sh
    npx wrangler@4.170.0 deploy
    ```
-4. Prueba de humo (no verificado): lanzar el Worker una vez desde el panel de Cloudflare y comprobar que hay una corrida nueva:
+4. Smoke test (**not verified**): trigger the Worker once from the Cloudflare dashboard and check for a new run:
    ```sh
    gh run list --workflow update.yml --event workflow_dispatch --repo dakuar/dakuar
    ```
 
-Nunca pongas el token en el repo, en `wrangler.toml` ni en el chat.
+Never put the token in the repo, `wrangler.toml`, or chat.
 
-## Renovar el token
+## Token renewal
 
-El PAT caduca a los 90 días. Renovar antes (recordatorio: día 75):
+The PAT expires at 90 days. Renew early (reminder on day 75):
 
-1. Crear otro PAT con los mismos permisos.
-2. Repetir `npx wrangler@4.170.0 secret put GH_DISPATCH_TOKEN` con `<valor-secreto>`.
-3. Revocar el PAT anterior.
+1. Create a new PAT with the same permissions.
+2. Run `npx wrangler@4.170.0 secret put GH_DISPATCH_TOKEN` with `<secret-value>`.
+3. Revoke the old PAT.
 
-El código no cambia. Si el token caduca antes, el watchdog lo delata en 12 h como máximo.
+No code changes needed. If the token expires early, the watchdog catches it 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 11 to 23 hours).
 
-## Pruebas locales
+## Local tests
 
 ```sh
-cd disparador
-node --test
+cd disparador && node --test
 ```
 
-Resultado en esta rama: 6 pruebas, 6 pasan.
+Result on this branch: 8 tests, all pass.
 
-## Desactivar
+## Deactivate
 
-Quitar el Worker con `npx wrangler@4.170.0 delete` (no verificado) y revocar el PAT. El cron de respaldo de GitHub sigue activo, con la fiabilidad limitada de siempre.
+Delete the Worker with `npx wrangler@4.170.0 delete` (**not verified**) and revoke the PAT. The GitHub backup cron stays active with its usual limited reliability.
