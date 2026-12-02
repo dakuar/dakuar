@@ -30,7 +30,7 @@ A step in `update.yml` that runs only on `schedule` events.
 2. Fails if none exists, or if the latest one is older than 43,200 s (12 h).
 3. Runs after regenerating the card. GitHub emails on workflow failure.
 
-Because checks run every 12 h (05:23 and 17:23 UTC) and dispatches run at 00:41, 06:41, 12:41, and 18:41 UTC, the first check after a stall can still be under 12 h (10 h 42 min after the last dispatch) and stay green. The job then goes red on the next check (22 h 42 min). The other alignment goes red at 16 h 42 min. So an alert appears 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 11 to 23 hours), not within 12 hours.
+Because checks run every 12 h (05:23 and 17:23 UTC) and dispatches run at 00:41, 06:41, 12:41, and 18:41 UTC, the first check after a stall can still be under 12 h (10 h 42 min after the last dispatch) and stay green. The job then goes red on the next check (22 h 42 min). The other alignment goes red at 16 h 42 min. So an alert appears 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 17 to 23 hours), not within 12 hours.
 
 A manual dispatch resets the clock. If no `workflow_dispatch` has ever run, the first `schedule` run goes red.
 
@@ -68,7 +68,7 @@ The PAT expires at 90 days. Renew early (reminder on day 75):
 2. Run `npx wrangler@4.170.0 secret put GH_DISPATCH_TOKEN` with `<secret-value>`.
 3. Revoke the old PAT.
 
-No code changes needed. If the token expires early, the watchdog catches it 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 11 to 23 hours).
+No code changes needed. If the token expires early, the watchdog catches it 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 17 to 23 hours).
 
 ## Local tests
 
