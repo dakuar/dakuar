@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="975" height="350" viewBox="0 0 975 350" role="img" aria-labelledby="card-title" font-family="ui-monospace,SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace" font-size="16">
-<title id="card-title">Torre de la Catedral de Panamá Viejo en arte ASCII con un gato que toma café, junto a la ficha de dakuar con formato de neofetch: enfoque, web, correo, lenguajes, ML y actividad en GitHub.</title>
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="975" height="450" viewBox="0 0 975 450" role="img" aria-labelledby="card-title" font-family="ui-monospace,SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace" font-size="16">
+<title id="card-title">Cathedral tower of Panamá Viejo in ASCII art with a cat drinking coffee, next to dakuar's neofetch-style card: focus, website, email, languages, Python libraries, quantum libraries, hobbies, and GitHub stats (repos, stars, followers, commits, pull requests, and top languages).</title>
 <style>text{white-space:pre;fill:#24292f}.key{fill:#953800}.value{fill:#0a3069}.cc{fill:#a8b3c1}.add{fill:#1a7f37}.del{fill:#cf222e}</style>
 <defs>
-<clipPath id="slot"><rect x="16" y="22" width="356" height="306" rx="8"/></clipPath>
+<clipPath id="slot"><rect x="16" y="22" width="356" height="406" rx="8"/></clipPath>
 </defs>
-<rect width="975" height="350" rx="15" fill="#f6f8fa"/>
+<rect width="975" height="450" rx="15" fill="#f6f8fa"/>
 <g clip-path="url(#slot)">
-<svg x="-513.0462" y="22" width="1147.5" height="306" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 975 260" overflow="hidden">
+<svg x="-744.1098" y="22" width="1522.5" height="406" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 975 260" overflow="hidden">
 <!--
 IBM Plex Mono (weight 500) and Noto Sans JP (weight 600),
 both under the SIL Open Font License 1.1.
@@ -638,9 +638,14 @@ Contours extracted once with fontTools. See banner/build.py.
 <text x="390" y="165" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Languages.Stack</tspan><tspan class="cc">: .................. </tspan><tspan class="value">React, Vite, Node.js</tspan></text>
 <text x="390" y="185" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Languages.Real</tspan><tspan class="cc">: .............. </tspan><tspan class="value">Spanish, English, Chinese</tspan></text>
 <text x="390" y="205" textLength="10" lengthAdjust="spacing"><tspan class="cc">.</tspan></text>
-<text x="390" y="225" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">ML</tspan><tspan class="cc">: ....................... </tspan><tspan class="value">PyTorch, pandas, Mamba (SSM)</tspan></text>
-<text x="390" y="245" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Quantum</tspan><tspan class="cc">: ........................................ </tspan><tspan class="value">Qiskit</tspan></text>
-<text x="390" y="285" textLength="557" lengthAdjust="spacing"><tspan class="text">- GitHub Stats ───────────────────────────────────────────</tspan></text>
-<text x="390" y="305" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Repos</tspan><tspan class="cc">: ................... </tspan><tspan class="value">13</tspan><tspan class="text"> | </tspan><tspan class="cc"></tspan><tspan class="key">Commits (12m)</tspan><tspan class="cc">: ..... </tspan><tspan class="value">303</tspan></text>
-<text x="947" y="340" font-size="10" text-anchor="end" class="cc" textLength="174" lengthAdjust="spacing">Updated Dec 1, 2026 22:52 UTC</text>
+<text x="390" y="225" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Python Libraries</tspan><tspan class="cc">: ......... </tspan><tspan class="value">PyTorch, pandas, Mamba (SSM)</tspan></text>
+<text x="390" y="245" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Quantum Libraries</tspan><tspan class="cc">: ................... </tspan><tspan class="value">Qiskit, PennyLane</tspan></text>
+<text x="390" y="265" textLength="10" lengthAdjust="spacing"><tspan class="cc">.</tspan></text>
+<text x="390" y="285" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Hobbies</tspan><tspan class="cc">: ............... </tspan><tspan class="value">Building Gundams, Reading Manga</tspan></text>
+<text x="390" y="325" textLength="557" lengthAdjust="spacing"><tspan class="text">- GitHub Stats ───────────────────────────────────────────</tspan></text>
+<text x="390" y="345" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Repos</tspan><tspan class="cc">: ..... </tspan><tspan class="value">13 {Contributed: 0}</tspan><tspan class="text"> | </tspan><tspan class="cc"></tspan><tspan class="key">Stars</tspan><tspan class="cc">: ............ </tspan><tspan class="value">1</tspan></text>
+<text x="390" y="365" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Commits (12m)</tspan><tspan class="cc">: ............. </tspan><tspan class="value">311</tspan><tspan class="text"> | </tspan><tspan class="cc"></tspan><tspan class="key">Followers</tspan><tspan class="cc">: ........ </tspan><tspan class="value">3</tspan></text>
+<text x="390" y="385" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Pull Requests (12m)</tspan><tspan class="cc">: ................. </tspan><tspan class="value">0 open / 5 merged</tspan></text>
+<text x="390" y="405" textLength="557" lengthAdjust="spacing"><tspan class="cc">. </tspan><tspan class="key">Top Languages</tspan><tspan class="cc">: ......... </tspan><tspan class="value">Jupyter Notebook 86%, Python 6%</tspan></text>
+<text x="947" y="440" font-size="10" text-anchor="end" class="cc" textLength="174" lengthAdjust="spacing">Updated Dec 2, 2026 02:05 UTC</text>
 </svg>
