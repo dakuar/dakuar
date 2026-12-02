@@ -26,11 +26,11 @@ GitHub's `schedule` cron skipped runs. Between Nov 18 and Dec 1, 29 of 54 expect
 
 A step in `update.yml` that runs only on `schedule` events.
 
-1. Checks the latest `workflow_dispatch` run of `update.yml` that is not a preview (it looks at the last 30 dispatch runs and skips those whose title contains `(preview)`).
+1. Looks at the last 30 `workflow_dispatch` runs on `main` (`branch=main`, `per_page=30`). It keeps only runs with `head_branch == main`, `conclusion` other than `skipped`, and a title or name that does not contain `(preview)`. It then uses the most recent of those. Cancelled or failed runs still count; only `skipped` and preview runs are excluded.
 2. Fails if none exists, or if the latest one is older than 43,200 s (12 h).
 3. Runs after regenerating the card. GitHub emails on workflow failure.
 
-Because checks run every 12 h (05:23 and 17:23 UTC) and dispatches run at 00:41, 06:41, 12:41, and 18:41 UTC, the first check after a stall can still be under 12 h (10 h 42 min after the last dispatch) and stay green. The job then goes red on the next check (22 h 42 min). The other alignment goes red at 16 h 42 min. So an alert appears 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 17 to 23 hours), not within 12 hours.
+Because checks run every 12 h (05:23 and 17:23 UTC) and dispatches run at 00:41, 06:41, 12:41, and 18:41 UTC, the first check after a stall can still be under 12 h (10 h 42 min after the last dispatch) and stay green. The job then goes red on the next check (22 h 42 min). The other alignment goes red at 16 h 42 min. So an alert appears 16 h 42 min or 22 h 42 min after the last qualifying main `workflow_dispatch` (about 17 to 23 hours), not within 12 hours.
 
 A manual dispatch resets the clock. If no `workflow_dispatch` has ever run, the first `schedule` run goes red.
 
@@ -39,9 +39,10 @@ A manual dispatch resets the clock. If no `workflow_dispatch` has ever run, the 
 `update.yml` has a boolean `workflow_dispatch` input named `preview` (default `false`). When `preview` is `true`:
 
 - The job runs on any ref, not only `main`.
-- It writes the SVGs and uploads them as the `preview-svgs` artifact (`dark_mode.svg` and `light_mode.svg`).
+- It writes the SVGs and uploads them as the `preview-svgs` artifact (`dark_mode.svg` and `light_mode.svg`). The artifact is kept for 7 days (`retention-days: 7`).
 - It does not commit or push.
 - The run is named `Update profile (preview)`, so the watchdog ignores it.
+- It uses its own concurrency group, `update-profile-preview-<run_id>`. Other runs stay in `update-profile`. `cancel-in-progress` is `false`, so a preview cannot cancel a main run.
 
 `PROFILE_TOKEN` is still required. The Worker does not set this input; it still posts only `{"ref":"main"}`.
 
@@ -94,7 +95,7 @@ The PAT expires at 90 days. Renew early (reminder on day 75):
 2. Run `npx wrangler@4.170.0 secret put GH_DISPATCH_TOKEN` with `<secret-value>`.
 3. Revoke the old PAT.
 
-No code changes needed. If the token expires early, the watchdog catches it 16 h 42 min or 22 h 42 min after the last successful `workflow_dispatch` (about 17 to 23 hours).
+No code changes needed. If the token expires early, the watchdog catches it 16 h 42 min or 22 h 42 min after the last qualifying main `workflow_dispatch` (about 17 to 23 hours).
 
 ## Local tests
 
