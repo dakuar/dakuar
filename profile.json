@@ -11,8 +11,10 @@
         ["Languages.Stack", "React, Vite, Node.js"],
         ["Languages.Real", "Spanish, English, Chinese"],
         null,
-        ["ML", "PyTorch, pandas, Mamba (SSM)"],
-        ["Quantum", "Qiskit"]
+        ["Python Libraries", "PyTorch, pandas, Mamba (SSM)"],
+        ["Quantum Libraries", "Qiskit, PennyLane"],
+        null,
+        ["Hobbies", "Building Gundams, Reading Manga"]
       ]
     }
   ]

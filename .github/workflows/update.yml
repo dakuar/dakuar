@@ -1,43 +1,82 @@
 name: Update profile
+run-name: ${{ inputs.preview && 'Update profile (preview)' || 'Update profile' }}
 
 on:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "23 5,17 * * *"
   workflow_dispatch:
+    inputs:
+      preview:
+        description: "Generate SVGs as artifacts without committing"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: [profile.json, update.py]
 
 concurrency:
-  group: update-profile
+  group: update-profile${{ inputs.preview && format('-preview-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   update:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.preview)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: ${{ !(github.event_name == 'workflow_dispatch' && inputs.preview) }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - name: Warn when PROFILE_TOKEN is empty
+      - name: Fail when PROFILE_TOKEN is empty
         env:
           PROFILE_TOKEN: ${{ secrets.PROFILE_TOKEN }}
         run: |
           if [ -z "$PROFILE_TOKEN" ]; then
-            echo "::warning::PROFILE_TOKEN is empty"
+            echo "::error::PROFILE_TOKEN is empty"
+            exit 1
           fi
       - run: python update.py
         env:
-          GH_TOKEN: ${{ secrets.PROFILE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PROFILE_TOKEN }}
       - name: Commit
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.preview) }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add dark_mode.svg light_mode.svg
           git diff --cached --quiet || git commit -m "Update profile stats"
           git pull --rebase origin main && git push
+      - name: Upload preview
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.preview }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-svgs
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            dark_mode.svg
+            light_mode.svg
+      - name: Watchdog
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/${{ github.repository }}/actions/workflows/update.yml/runs?event=workflow_dispatch&branch=main&per_page=30" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion != "skipped" and ((.display_title // .name // "") | contains("(preview)") | not))][0].created_at // empty')
+          if [ -z "$last" ]; then
+            echo "::error::No workflow_dispatch run found for update.yml"
+            exit 1
+          fi
+          last_ts=$(date -u -d "$last" +%s)
+          now_ts=$(date -u +%s)
+          age=$((now_ts - last_ts))
+          if [ "$age" -gt 43200 ]; then
+            echo "::error::Last workflow_dispatch run was ${age}s ago (> 43200s)"
+            exit 1
+          fi
