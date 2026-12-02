@@ -46,6 +46,31 @@ PLACEMENT = (-513.0462, 22, 1147.5, 306)
 # Clip that keeps the scene left of the text: x, y, width, height, rx.
 # Same numbers as banner/build.py SLOT.
 SLOT = (16, 22, 356, 306, 8)
+REF_HEIGHT = 350  # card height PLACEMENT and SLOT were measured for.
+
+
+def _num(value):
+    value = round(value, 4)
+    return int(value) if value == int(value) else value
+
+
+def scene_placement(height):
+    """(x, y, width, height) of the nested scene svg for a card of the given height.
+
+    Uniform scale s = (H - 44) / 260, so width/height stays 975/260 and the
+    scene bottom stays on the ground line at y = H - 22.
+    """
+    if height == REF_HEIGHT:
+        return PLACEMENT
+    s = (height - 44) / 260
+    return (_num(194 - 600.76 * s), 22, _num(975 * s), height - 44)
+
+
+def slot(height):
+    """(x, y, width, height, rx) of the clip rect for a card of the given height."""
+    if height == REF_HEIGHT:
+        return SLOT
+    return (16, 22, 356, height - 44, 8)
 TITLE = (
     "Torre de la Catedral de Panamá Viejo en arte ASCII con un gato que toma café, "
     "junto a la ficha de dakuar con formato de neofetch: enfoque, web, correo, "
@@ -387,19 +412,19 @@ def card_height(n) -> int:
     return max(MIN_HEIGHT, 70 + LINE_H * n)
 
 
-def place_scene(text):
+def place_scene(text, height=REF_HEIGHT):
     """Rewrite only the root opening tag. The rest of the file stays as text."""
     start = text.find("<svg")
     end = text.find(">", start) if start >= 0 else -1
     if start < 0 or end < 0:
         die("El fragmento no tiene raíz svg.")
     tag = re.sub(r'\s+(?:x|y|width|height)="[^"]*"', "", text[start : end + 1])
-    x, y, width, height = PLACEMENT
-    tag = "<svg" + f' x="{x}" y="{y}" width="{width}" height="{height}"' + tag[len("<svg") :]
+    x, y, width, scene_h = scene_placement(height)
+    tag = "<svg" + f' x="{x}" y="{y}" width="{width}" height="{scene_h}"' + tag[len("<svg") :]
     return text[:start] + tag + text[end + 1 :]
 
 
-def read_scene(path):
+def read_scene(path, height=REF_HEIGHT):
     if not path.is_file():
         die(f"Falta el fragmento de la escena: {path}")
     text = path.read_text(encoding="utf-8")
@@ -417,7 +442,7 @@ def read_scene(path):
         die(f"XML inválido en {path}: {error}")
     if root.tag.rsplit("}", 1)[-1] != "svg" or root.get("viewBox") != "0 0 975 260":
         die(f"El fragmento {path} no es un svg con viewBox 0 0 975 260.")
-    return place_scene(text)
+    return place_scene(text, height)
 
 
 def text_fit(text, font_size=16):
@@ -429,8 +454,8 @@ def text_fit(text, font_size=16):
 def render(lines, theme, stamp):
     height = card_height(line_count(lines))
     text_w = round(WIDTH * CHAR_W)
-    scene = read_scene(ROOT / theme["scene"])
-    sx, sy, sw, sh, sr = SLOT
+    scene = read_scene(ROOT / theme["scene"], height)
+    sx, sy, sw, sh, sr = slot(height)
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="{SVG_W}" height="{height}" '
         f'viewBox="0 0 {SVG_W} {height}" role="img" aria-labelledby="card-title" '

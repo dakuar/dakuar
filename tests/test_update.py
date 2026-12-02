@@ -676,6 +676,76 @@ class SceneFailureTest(unittest.TestCase):
         self.assertEqual(list(root.glob("*.tmp")), [])
 
 
+class SceneScalingTest(unittest.TestCase):
+    CASES = ((14, 350), (19, 450), (25, 570))
+
+    def card(self, n, theme="dark_mode.svg"):
+        return update.render([[("key", "line")]] * n, update.THEMES[theme], "Updated Nov 18, 2026 00:00 UTC")
+
+    def clip_rect(self, svg):
+        clip = next(el for el in parse_svg(svg).iter() if el.get("id") == "slot")
+        return next(el for el in clip if local(el.tag) == "rect")
+
+    def test_scene_grows_with_height(self):
+        for n, h in self.CASES:
+            for theme in update.THEMES:
+                with self.subTest(n=n, H=h, theme=theme):
+                    svg = self.card(n, theme)
+                    root = parse_svg(svg)
+                    self.assertEqual(update.card_height(n), h)
+                    self.assertEqual(root.get("width"), "975")
+                    self.assertEqual(root.get("height"), str(h))
+                    self.assertEqual(root.get("viewBox"), f"0 0 975 {h}")
+                    inner = nested_svg(svg)
+                    s = (h - 44) / 260
+                    x, y = float(inner.get("x")), float(inner.get("y"))
+                    w, ih = float(inner.get("width")), float(inner.get("height"))
+                    self.assertAlmostEqual(x, 194 - 600.76 * s, delta=0.01)
+                    self.assertEqual(y, 22)
+                    self.assertAlmostEqual(w, 975 * s, delta=0.01)
+                    self.assertEqual(ih, h - 44)
+                    self.assertAlmostEqual(w / ih, 975 / 260, delta=0.0001)
+                    rect = self.clip_rect(svg)
+                    self.assertEqual(
+                        (rect.get("x"), rect.get("y"), rect.get("width"), rect.get("rx")),
+                        ("16", "22", "356", "8"),
+                    )
+                    self.assertEqual(float(rect.get("height")), h - 44)
+                    self.assertEqual(y + ih, h - 22)
+                    self.assertEqual(float(rect.get("y")) + float(rect.get("height")), h - 22)
+                    self.assertNotIn("nan", svg)
+
+    def test_slot_stays_left_of_text(self):
+        for n, h in self.CASES:
+            with self.subTest(n=n, H=h):
+                svg = self.card(n)
+                rect = self.clip_rect(svg)
+                self.assertLessEqual(float(rect.get("x")) + float(rect.get("width")), 380)
+                self.assertLess(380, update.TEXT_X)
+                self.assertEqual(update.TEXT_X, 390)
+                self.assertIn(f'<text x="{update.TEXT_X}"', svg)
+
+    def test_reference_height_uses_reference_constants(self):
+        svg = self.card(14)
+        inner = nested_svg(svg)
+        self.assertEqual(
+            (inner.get("x"), inner.get("y"), inner.get("width"), inner.get("height")),
+            tuple(str(v) for v in update.PLACEMENT),
+        )
+        rect = self.clip_rect(svg)
+        self.assertEqual(
+            (rect.get("x"), rect.get("y"), rect.get("width"), rect.get("height"), rect.get("rx")),
+            tuple(str(v) for v in update.SLOT),
+        )
+        self.assertEqual(update.scene_placement(350), update.PLACEMENT)
+        self.assertEqual(update.slot(350), update.SLOT)
+
+    def test_formula_reproduces_reference_values(self):
+        s = (350 - 44) / 260
+        self.assertAlmostEqual(194 - 600.76 * s, update.PLACEMENT[0], delta=0.01)
+        self.assertAlmostEqual(975 * s, update.PLACEMENT[2], delta=0.0001)
+
+
 class SceneEmbedTest(unittest.TestCase):
     def test_card_size(self):
         for svg in render_cards().values():
@@ -693,16 +763,16 @@ class SceneEmbedTest(unittest.TestCase):
             self.assertIn(body, svg)
             self.assertIn('clip-path="url(#slot)"', svg)
             inner = nested_svg(svg)
-            self.assertEqual(inner.get("x"), "-513.0462")
-            self.assertEqual(inner.get("y"), "22")
-            self.assertEqual(inner.get("width"), "1147.5")
-            self.assertEqual(inner.get("height"), "306")
             self.assertEqual(inner.get("viewBox"), "0 0 975 260")
+            self.assertAlmostEqual(float(inner.get("x")), 194 - 600.76 * 406 / 260, delta=0.01)
+            self.assertEqual(inner.get("y"), "22")
+            self.assertAlmostEqual(float(inner.get("width")), 975 * 406 / 260, delta=0.01)
+            self.assertEqual(inner.get("height"), "406")
             clip = next(el for el in parse_svg(svg).iter() if el.get("id") == "slot")
             rect = next(el for el in clip if local(el.tag) == "rect")
             self.assertEqual(
                 (rect.get("x"), rect.get("y"), rect.get("width"), rect.get("height"), rect.get("rx")),
-                ("16", "22", "356", "306", "8"),
+                ("16", "22", "356", "406", "8"),
             )
 
     def test_opening_tag_rewrite_leaves_the_body(self):
@@ -725,10 +795,10 @@ class SceneEmbedTest(unittest.TestCase):
         self.assertIn('<rect id="esc-keep" width="975" height="260"/>', svg)
         self.assertNotIn("<?xml", svg)
         inner = nested_svg(svg)
-        self.assertEqual(inner.get("x"), "-513.0462")
+        self.assertAlmostEqual(float(inner.get("x")), 194 - 600.76 * 406 / 260, delta=0.01)
         self.assertEqual(inner.get("y"), "22")
-        self.assertEqual(inner.get("width"), "1147.5")
-        self.assertEqual(inner.get("height"), "306")
+        self.assertAlmostEqual(float(inner.get("width")), 975 * 406 / 260, delta=0.01)
+        self.assertEqual(inner.get("height"), "406")
 
     def test_no_dot_gradient_ids(self):
         src = (ROOT / "update.py").read_text(encoding="utf-8")
